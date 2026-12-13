@@ -1,0 +1,30 @@
+# Copy to .github/workflows/ganymede-review.yml in the repository to review.
+# Secrets: GANYMEDE_REVIEW_KEY (your licence key) and ANTHROPIC_API_KEY. Commit .ganymede/review-rules.json first
+# (made by `gmd-review init`).
+name: ganymede-review
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ganymede-review
+      - name: Review against the PRD
+        env:
+          GANYMEDE_REVIEW_KEY: ${{ secrets.GANYMEDE_REVIEW_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: gmd-review run --base origin/${{ github.base_ref }} --out review.md
+      - name: Post the review as a comment for a maintainer to act on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file review.md
