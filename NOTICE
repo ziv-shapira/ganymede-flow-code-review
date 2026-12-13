@@ -1,0 +1,11 @@
+ganymede-review
+Copyright 2026 Ziv Shapira
+
+Licensed under the Elastic License 2.0 (see LICENSE). The licensor is Ziv Shapira.
+
+Using ganymede-review requires a licence key, set in the GANYMEDE_REVIEW_KEY environment variable. The licence
+key check in ganymede_review/license_key.py is "license key functionality" in the sense of the Elastic License
+2.0: it may not be moved, changed, disabled or circumvented.
+
+ganymede-review runs on ganymede-flow (https://github.com/ziv-shapira/ganymede-flow), which is a separate
+project licensed under the Apache License 2.0. ganymede-flow is a dependency and is not included here.
