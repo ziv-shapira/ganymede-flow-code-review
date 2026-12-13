@@ -1,6 +1,7 @@
 # Copy to .github/workflows/ganymede-review.yml in the repository to review.
 # Secrets: GANYMEDE_REVIEW_KEY (your licence key) and ANTHROPIC_API_KEY. Commit .ganymede/review-rules.json first
-# (made by `gmd-review init`).
+# (made by `gmd-review init`). Using another provider through .ganymede/review.toml? Pass its key instead,
+# for example OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}.
 name: ganymede-review
 on: pull_request
 
