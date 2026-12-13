@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "git+https://github.com/ziv-shapira/ganymede-flow-code-review@v0.1.0"
+      - run: pip install "git+https://github.com/ziv-shapira/ganymede-flow-code-review@v0.3.0"
       - name: Review against the PRD
         env:
           GANYMEDE_REVIEW_KEY: ${{ secrets.GANYMEDE_REVIEW_KEY }}

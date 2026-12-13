@@ -13,7 +13,7 @@ ganymede-review is **source-available under the [Elastic License 2.0](LICENSE)**
 ## Use it
 
 ```powershell
-pip install "git+https://github.com/ziv-shapira/ganymede-flow-code-review@v0.1.0"
+pip install "git+https://github.com/ziv-shapira/ganymede-flow-code-review@v0.3.0"
 $env:GANYMEDE_REVIEW_KEY = "gmdr_..."     # your licence key; in CI, a secret
 $env:ANTHROPIC_API_KEY = "..."            # model access (or another provider: see below)
 gmd-review key                            # check the licence key
@@ -30,7 +30,7 @@ gmd-review run --base main                # review this branch
 - For GitHub Actions, see [examples/github-action.yml](examples/github-action.yml). The comment is posted for a
   maintainer to act on; nothing is approved or merged for you.
 
-ganymede-review is installed from this repository, not from PyPI. Each release is a tag; change `@v0.1.0` to
+ganymede-review is installed from this repository, not from PyPI. Each release is a tag; change `@v0.3.0` to
 move to a newer one, and see the [releases](https://github.com/ziv-shapira/ganymede-flow-code-review/releases)
 for what changed.
 
