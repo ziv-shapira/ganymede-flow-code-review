@@ -51,6 +51,9 @@ tool git.changed_files(root: Text, base: Text) -> [Text] "Lists the files added 
 tool git.diff(root: Text, base: Text, file: Text) -> Text "The diff of one file since `base`."
   needs [shell] idempotent = python "tools.repo:diff"
 
+tool git.log(root: Text, base: Text) -> Text "The messages of the commits since `base`, oldest first."
+  needs [shell] idempotent = python "tools.repo:log"
+
 agent extract_rules(prd_path: Text, prd: Text, guidance: Text) -> Rules
   with { max_tokens: 32k, rounds: 2, temperature: 0.0 }   // a PRD can hold hundreds of requirements
   { """
@@ -71,7 +74,7 @@ agent extract_rules(prd_path: Text, prd: Text, guidance: Text) -> Rules
     {guidance}
     """ }
 
-agent review_file(file: Text, diff: Text, files: [Text], rules: Rules) -> FileReview
+agent review_file(file: Text, diff: Text, files: [Text], commits: Text, rules: Rules) -> FileReview
   uses [fs.read] tools [repo.read]
   with { rounds: 4, temperature: 0.0 }
   { """
@@ -86,6 +89,12 @@ agent review_file(file: Text, diff: Text, files: [Text], rules: Rules) -> FileRe
     - bug: a plain bug, security problem or missing error handling, whatever the requirements say.
     Do not comment on style or formatting. An empty list is a good answer when the change is fine. Read other
     files with repo.read only when you need their context.
+
+    The commit messages say what the change is for, such as a release or a fix. Judge each rule by that: a
+    rule meant for everyday changes does not apply to a release, which follows the project's release steps.
+
+    Commit messages:
+    {commits}
 
     File: {file}
 
@@ -113,7 +122,7 @@ agent review_file(file: Text, diff: Text, files: [Text], rules: Rules) -> FileRe
     {end}
     """ }
 
-agent summarize(reviews: [FileReview], files: [Text], prd_changed: Bool, rules: Rules) -> Review
+agent summarize(reviews: [FileReview], files: [Text], commits: Text, prd_changed: Bool, rules: Rules) -> Review
   with { rounds: 2, temperature: 0.0 }
   { """
     Write one review comment for a pull request from these reviews of its files.
@@ -123,7 +132,11 @@ agent summarize(reviews: [FileReview], files: [Text], prd_changed: Bool, rules: 
     must update a file and that file is not in the list, say so as a finding.
 
     Some rules apply only to one kind of change, such as a release or a docs-only change: work out what kind of
-    change this is from its files and apply each rule only where it fits.
+    change this is from its commit messages and files, and apply each rule only where it fits. Drop a file
+    review's finding that applies a rule to a kind of change it is not meant for.
+
+    Commit messages:
+    {commits}
 
     Request changes if any finding is a blocker; otherwise approve. Group findings by file, most severe first,
     and name the requirement or rule each one concerns. Keep it short; say plainly when the change is fine.
@@ -167,8 +180,9 @@ flow review(root: Text, base: Text, rules: Rules) -> Review
   if list.len(files) > 20 {
     fail text.of(list.len(files)) + " files changed, more than 20: review this branch in smaller pieces"
   }
-  let reviews = par for f in files max 20 { review_file(f, git.diff(root, base, f), files, rules) }
-  return summarize(reviews, files, list.contains(files, rules.prd_path), rules)
+  let commits = git.log(root, base)
+  let reviews = par for f in files max 20 { review_file(f, git.diff(root, base, f), files, commits, rules) }
+  return summarize(reviews, files, commits, list.contains(files, rules.prd_path), rules)
 }
 
 // ---------- Tests (no model, no git) ----------
@@ -193,14 +207,15 @@ test "setup joins the contributor guidance and hands the PRD to the model" {
 test "a broken requirement asks for changes, and the summary is told the PRD was not touched" {
   mock git.changed_files(root, base) = ["src/agent.py", "README.md"]
   mock git.diff(root, base, file) = "- validate(answer)"
-  mock review_file(file, diff, files, rules) {
+  mock git.log(root, base) = "Stop validating answers"
+  mock review_file(file, diff, files, commits, rules) {
     if file == "src/agent.py" {
       return { file: file, findings: [{ line: 3, kind: breaks_requirement, requirement: "R-1", severity: blocker,
                                         note: "Answers are no longer validated." }] }
     }
     return { file: file, findings: [] }
   }
-  mock summarize(reviews, files, prd_changed, rules) {
+  mock summarize(reviews, files, commits, prd_changed, rules) {
     if prd_changed { return { verdict: approve, text: "wrong: the PRD was not changed" } }
     return { verdict: request_changes, text: "R-1 is broken in src/agent.py." }
   }
@@ -213,12 +228,31 @@ test "a broken requirement asks for changes, and the summary is told the PRD was
 test "a change to the PRD itself is noticed" {
   mock git.changed_files(root, base) = ["prd/PRD.md"]
   mock git.diff(root, base, file) = "+ R-2: new."
-  mock review_file(file, diff, files, rules) = { file: file, findings: [] }
-  mock summarize(reviews, files, prd_changed, rules) {
+  mock git.log(root, base) = "Add R-2"
+  mock review_file(file, diff, files, commits, rules) = { file: file, findings: [] }
+  mock summarize(reviews, files, commits, prd_changed, rules) {
     if prd_changed { return { verdict: approve, text: "PRD updated." } }
     return { verdict: request_changes, text: "wrong" }
   }
 
   let rules = { prd_path: "prd/PRD.md", requirements: [], non_goals: [], process_rules: [] }
   expect review("/repo", "main", rules).text == "PRD updated."
+}
+
+test "the commit messages reach both the file reviews and the summary" {
+  mock git.changed_files(root, base) = ["CHANGELOG.md"]
+  mock git.diff(root, base, file) = "+ ## 1.2.0 - 2026-12-13"
+  mock git.log(root, base) = "- 1.2.0"
+  mock review_file(file, diff, files, commits, rules) {
+    if commits == "- 1.2.0" { return { file: file, findings: [] } }
+    return { file: file, findings: [{ line: 1, kind: bug, requirement: "", severity: blocker, note: "wrong" }] }
+  }
+  mock summarize(reviews, files, commits, prd_changed, rules) {
+    if commits == "- 1.2.0" { return { verdict: approve, text: "A release." } }
+    return { verdict: request_changes, text: "wrong" }
+  }
+
+  let rules = { prd_path: "PRD.md", requirements: [], non_goals: [], process_rules: [] }
+  expect review("/repo", "main", rules) == { verdict: approve, text: "A release." }
+  expect calls(git.log) == 1
 }
