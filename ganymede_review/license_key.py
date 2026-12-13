@@ -7,14 +7,14 @@ file holds only public keys, which cannot make keys.
 """
 from __future__ import annotations
 
-import base64
-import json
 import os
 import re
-import subprocess
 import time
-from dataclasses import dataclass
+import json
+import base64
+import subprocess
 from pathlib import Path
+from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
