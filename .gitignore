@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.ganymede/
+# Licence keys and signing keys never belong here.
+*.pem
+*.key
+.env
