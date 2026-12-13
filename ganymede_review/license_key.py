@@ -25,7 +25,7 @@ BUY = "To get a key, see https://github.com/ziv-shapira/ganymede-flow (ganymede-
 
 # The public keys that may sign licence keys, by key id. Add the line `keygen.py new-signing-key` prints.
 # Empty until the first signing key is made, so no key is accepted yet.
-PUBLIC_KEYS: dict[str, str] = {
+PUBLIC_KEYS: dict[str, str] = {"k1": "BQEmZ0AjTgXJ_FvH5Cxy-FkPx2fnu2BPems3QDjsV60"
 }
 
 
