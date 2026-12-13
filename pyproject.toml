@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ganymede-review"
+version = "0.1.0"
+description = "Review pull requests against the repository's own PRD, on ganymede-flow."
+readme = "README.md"
+license = "Elastic-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10"
+dependencies = ["ganymede-flow>=1.6", "cryptography>=42"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+gmd-review = "ganymede_review.cli:main"
+
+[tool.setuptools]
+packages = ["ganymede_review"]
+
+[tool.setuptools.package-data]
+ganymede_review = ["pack/ganymede.toml", "pack/src/*.gmd", "pack/tools/*.py"]
