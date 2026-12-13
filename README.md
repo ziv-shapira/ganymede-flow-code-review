@@ -15,7 +15,7 @@ ganymede-review is **source-available under the [Elastic License 2.0](LICENSE)**
 ```powershell
 pip install "git+https://github.com/ziv-shapira/ganymede-flow-code-review@v0.1.0"
 $env:GANYMEDE_REVIEW_KEY = "gmdr_..."     # your licence key; in CI, a secret
-$env:ANTHROPIC_API_KEY = "..."            # model access, as for ganymede-flow
+$env:ANTHROPIC_API_KEY = "..."            # model access (or another provider: see below)
 gmd-review key                            # check the licence key
 gmd-review init                           # make .ganymede/review-rules.json from the PRD
 gmd-review run --base main                # review this branch
@@ -34,6 +34,29 @@ ganymede-review is installed from this repository, not from PyPI. Each release i
 move to a newer one, and see the [releases](https://github.com/ziv-shapira/ganymede-flow-code-review/releases)
 for what changed.
 
+## Choose your model provider
+
+By default every model call goes to Anthropic, with `ANTHROPIC_API_KEY`. To use another provider, such as
+OpenRouter, OpenAI or a model server of your own, add `.ganymede/review.toml` to your repository and commit it.
+[examples/review.toml](examples/review.toml) sends everything through OpenRouter:
+
+```toml
+[providers.openrouter]
+kind = "openai"
+key_env = "OPENROUTER_API_KEY"
+base_url = "https://openrouter.ai/api/v1"
+
+[models]
+default = "openrouter:anthropic/claude-haiku-5.5"
+```
+
+- It may set only `[providers]`, `[models]` and `[prices]`, written as in ganymede-flow's `ganymede.toml`.
+  Anything else, and any key written into the file, is refused before a model is called.
+- `kind` is `"openai"` for any API compatible with OpenAI's chat completions, or `"anthropic"`. For a server of
+  your own (Ollama, vLLM), give its `base_url` and leave out `key_env`.
+- Set the variable `key_env` names (here `OPENROUTER_API_KEY`) in your shell, and as a CI secret.
+- `--settings PATH` uses another file; `--model ID` overrides the model for one run.
+
 ## The licence key
 
 The key is read only from the `GANYMEDE_REVIEW_KEY` environment variable. It is tied to a repository
@@ -45,7 +68,7 @@ Keep your key out of your repository: store it as a CI secret.
 ## Development
 
 ```powershell
-pip install -e ".[test]"
+pip install -e ".[test]" ganymede-flow-cli     # the CLI gives you `gmd`
 python -m pytest
 cd ganymede_review/pack; gmd check; gmd test
 ```
