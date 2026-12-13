@@ -9,9 +9,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
-from . import license_key
+from . import license_key, settings
 
 PACK = Path(__file__).resolve().parent / "pack"
 RULES = Path(".ganymede") / "review-rules.json"
@@ -29,12 +30,16 @@ def _relative(root: Path, path: str) -> str:
         raise SystemExit(f"{path} is not inside {root}") from None
 
 
+@contextmanager
 def _open(root: Path, args):
+    """The pack, with the repository's own model settings (.ganymede/review.toml or --settings) if it has any."""
     import ganymede_flow
 
     journal = root / JOURNAL
     journal.parent.mkdir(parents=True, exist_ok=True)
-    return ganymede_flow.load(PACK, journal=str(journal), mock=args.mock, model=args.model)
+    with settings.project(PACK, settings.find(root, args.settings)) as folder:
+        with ganymede_flow.load(folder, journal=str(journal), mock=args.mock, model=args.model) as app:
+            yield app
 
 
 def cmd_key(root: Path, args) -> int:
@@ -71,7 +76,7 @@ def cmd_run(root: Path, args) -> int:
     rules_file = root / (args.rules or RULES)
     if not rules_file.is_file():
         raise SystemExit(f"{rules_file} not found: run `gmd-review init` first")
-    rules = json.loads(rules_file.read_text(encoding="utf-8"))
+    rules = json.loads(rules_file.read_text(encoding="utf-8-sig"))   # a BOM, from some Windows editors, is fine
 
     with _open(root, args) as app:
         review = app.run("review", root=str(root), base=args.base, rules=rules).value()
@@ -89,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--root", default=".", help="the repository to review (default: here)")
     p.add_argument("--mock", help="scripted model answers, as for `gmd run --mock`, to try it without a model")
     p.add_argument("--model", help="a model alias or id for every step, as for `gmd run --model`")
+    p.add_argument("--settings", help=f"model and provider settings (default: {settings.FILE.as_posix()}, if it exists)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("key", help="check the licence key")
@@ -112,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     except license_key.LicenseError as e:
         print(f"gmd-review: {e}", file=sys.stderr)
         return 2
+    except settings.SettingsError as e:
+        print(f"gmd-review: {e}", file=sys.stderr)
+        return 4
     except Exception as e:
         if type(e).__name__ != "RunFailed":
             raise

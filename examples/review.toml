@@ -1,0 +1,16 @@
+# Copy to .ganymede/review.toml in the repository to review, and commit it: it holds no secret.
+# ganymede-review then sends every model call to the provider below instead of Anthropic.
+# The key is read from the environment variable named in key_env (in CI, a secret); never put the key here.
+
+[providers.openrouter]
+kind = "openai"                                  # OpenRouter speaks the OpenAI chat-completions API
+key_env = "OPENROUTER_API_KEY"
+base_url = "https://openrouter.ai/api/v1"
+
+[models]
+default = "openrouter:anthropic/claude-haiku-5.5"   # every step of the review uses `default`
+
+# Optional: prices (USD per million tokens) let ganymede-flow work out the worst-case cost in dollars.
+[prices."openrouter:anthropic/claude-haiku-5.5"]
+input = 0.10
+output = 0.50
