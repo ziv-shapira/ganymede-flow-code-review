@@ -21,6 +21,12 @@ def diff(root: str, base: str, file: str) -> str:
     return _git(root, "diff", f"{base}...HEAD", "--", file)
 
 
+def log(root: str, base: str) -> str:
+    out = _git(root, "log", "--reverse", "--format=- %s%n%b", f"{base}..HEAD").strip()
+    # A long history is cut, keeping the oldest commits, which usually say what the branch is for.
+    return out if len(out) <= 4000 else out[:4000] + "\n(more commits not shown)"
+
+
 def _git(root: str, *args: str) -> str:
     done = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8", check=True)
     return done.stdout

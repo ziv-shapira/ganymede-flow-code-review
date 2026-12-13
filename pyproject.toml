@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ganymede-review"
-version = "0.1.0"
+version = "0.3.0"
 description = "Review pull requests against the repository's own PRD, on ganymede-flow."
 readme = "README.md"
 license = "Elastic-2.0"
