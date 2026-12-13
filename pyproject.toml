@@ -9,7 +9,7 @@ description = "Review pull requests against the repository's own PRD, on ganymed
 readme = "README.md"
 license = "Elastic-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.10"
+requires-python = ">=3.12"     # as ganymede-flow
 dependencies = ["ganymede-flow>=1.6", "cryptography>=42"]
 
 [project.optional-dependencies]
