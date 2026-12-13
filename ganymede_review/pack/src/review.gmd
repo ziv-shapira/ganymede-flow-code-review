@@ -1,0 +1,224 @@
+// ganymede-review: review a pull request against what the repository's PRD promised.
+// Licensed under the Elastic License 2.0. Run it with `gmd-review`, which checks the licence key first.
+//
+//   setup   reads the PRD (and contributor rules) once and returns the review rules, which a person checks and
+//           commits as .ganymede/review-rules.json
+//   review  reviews each changed file against those rules and writes one review comment
+
+// ---------- Review rules, made once from the PRD ----------
+
+type Requirement = {
+  id:    Text max 60   "The requirement's id as the PRD writes it, like R-AGT-1; or a short slug if it has none.",
+  text:  Text max 1000 "What the requirement says, in one or two sentences.",
+  paths: [Text] max 10 "Repository paths or folders that probably implement it; empty if unknown."
+}
+
+type Rules = {
+  prd_path:      Text,
+  requirements:  [Requirement] max 400,
+  non_goals:     [Text] max 60  "What the project deliberately does not do.",
+  process_rules: [Text] max 60  "Rules every change must follow, like 'update the PRD in the same change'."
+}
+
+// ---------- A review ----------
+
+type Kind = bug | breaks_requirement | crosses_non_goal | breaks_process_rule
+
+type Severity = blocker | warning | nit
+
+type Finding = {
+  line:        Int in 0..1000000 "The line in the new version of the file; 0 for the file as a whole.",
+  kind:        Kind,
+  requirement: Text max 60   "The id of the requirement, non-goal or rule it concerns; empty for a plain bug.",
+  severity:    Severity,
+  note:        Text max 600  "What is wrong and how to fix it, in one or two sentences."
+}
+
+type FileReview = { file: Text, findings: [Finding] max 12 }
+
+type Review = {
+  verdict: approve | request_changes,
+  text:    Text max 8000 "The review comment for the pull request, in Markdown."
+}
+
+// Tools take the repository's folder, so the pack can live anywhere. They may read files and run git, nothing else.
+tool repo.read(root: Text "The repository's folder", path: Text "A path inside it") -> Text
+  "Reads a file of the repository." needs [fs.read] idempotent = python "tools.repo:read"
+
+tool git.changed_files(root: Text, base: Text) -> [Text] "Lists the files added or changed since `base`."
+  needs [shell] idempotent = python "tools.repo:changed_files"
+
+tool git.diff(root: Text, base: Text, file: Text) -> Text "The diff of one file since `base`."
+  needs [shell] idempotent = python "tools.repo:diff"
+
+agent extract_rules(prd_path: Text, prd: Text, guidance: Text) -> Rules
+  with { max_tokens: 32k, rounds: 2, temperature: 0.0 }   // a PRD can hold hundreds of requirements
+  { """
+    Turn this product requirements document into review rules for pull requests.
+
+    - requirements: every requirement that a code change could keep or break. Use the document's own ids; if it
+      has none, make a short stable slug. Leave out requirements marked removed. Guess the paths that implement
+      each one only from what the document says; leave paths empty when unsure.
+    - non_goals: what the document says the project will not do.
+    - process_rules: rules every change must follow, from the document and from the contributor guidance below,
+      such as which files must be updated together. Only rules a reviewer can check from a diff.
+    - prd_path: exactly {prd_path}
+
+    The document ({prd_path}):
+    {prd}
+
+    Contributor guidance (may be empty):
+    {guidance}
+    """ }
+
+agent review_file(file: Text, diff: Text, files: [Text], rules: Rules) -> FileReview
+  uses [fs.read] tools [repo.read]
+  with { rounds: 4, temperature: 0.0 }
+  { """
+    You are reviewing one file of a pull request against the project's own requirements.
+
+    Report only real problems:
+    - breaks_requirement: the change contradicts or weakens a requirement below. Name its id.
+    - crosses_non_goal: the change builds something the project says it will not do. Quote the non-goal briefly.
+    - breaks_process_rule: the change breaks a process rule that this file alone shows. Quote the rule briefly.
+      Never report that some other file was or was not changed: you see only this file's diff, and rules that
+      span files are checked once, across the whole change, from the list of changed files below.
+    - bug: a plain bug, security problem or missing error handling, whatever the requirements say.
+    Do not comment on style or formatting. An empty list is a good answer when the change is fine. Read other
+    files with repo.read only when you need their context.
+
+    File: {file}
+
+    All files this pull request changes:
+    {for f in files}
+    - {f}
+    {end}
+
+    Diff:
+    {diff}
+
+    Requirements:
+    {for r in rules.requirements}
+    - {r.id}: {r.text}
+    {end}
+
+    Non-goals:
+    {for g in rules.non_goals}
+    - {g}
+    {end}
+
+    Process rules:
+    {for p in rules.process_rules}
+    - {p}
+    {end}
+    """ }
+
+agent summarize(reviews: [FileReview], files: [Text], prd_changed: Bool, rules: Rules) -> Review
+  with { rounds: 2, temperature: 0.0 }
+  { """
+    Write one review comment for a pull request from these reviews of its files.
+
+    Also check the process rules against the whole change: the files it touches are listed below, and whether
+    it changed the requirements document ({rules.prd_path}) is: {prd_changed}. If a rule says a kind of change
+    must update a file and that file is not in the list, say so as a finding.
+
+    Some rules apply only to one kind of change, such as a release or a docs-only change: work out what kind of
+    change this is from its files and apply each rule only where it fits.
+
+    Request changes if any finding is a blocker; otherwise approve. Group findings by file, most severe first,
+    and name the requirement or rule each one concerns. Keep it short; say plainly when the change is fine.
+
+    Files changed:
+    {for f in files}
+    - {f}
+    {end}
+
+    Process rules:
+    {for p in rules.process_rules}
+    - {p}
+    {end}
+
+    Reviews:
+    {for r in reviews}
+    File {r.file}:
+    {for f in r.findings}
+    - {f.severity} {f.kind} {f.requirement}, line {f.line}: {f.note}
+    {end}
+    {end}
+    """ }
+
+flow setup(root: Text, prd_path: Text, guidance_paths: [Text]) -> Rules
+  grants [fs.read]
+  within { calls: 3, time: 10min }
+{
+  let prd = repo.read(root, prd_path)
+  let mut guidance = ""
+  for p in guidance_paths max 5 {
+    guidance = guidance + "\n\n## " + p + "\n\n" + repo.read(root, p)
+  }
+  return extract_rules(prd_path, prd, guidance)
+}
+
+flow review(root: Text, base: Text, rules: Rules) -> Review
+  grants [fs.read, shell("git")]
+  within { calls: 90, time: 20min }
+{
+  let files = git.changed_files(root, base)
+  if list.len(files) > 20 {
+    fail text.of(list.len(files)) + " files changed, more than 20: review this branch in smaller pieces"
+  }
+  let reviews = par for f in files max 20 { review_file(f, git.diff(root, base, f), files, rules) }
+  return summarize(reviews, files, list.contains(files, rules.prd_path), rules)
+}
+
+// ---------- Tests (no model, no git) ----------
+
+test "setup joins the contributor guidance and hands the PRD to the model" {
+  mock repo.read(root, path) {
+    if path == "prd/PRD.md" { return "R-1: answers are typed." }
+    return "Update the PRD with every requirement change."
+  }
+  mock extract_rules(prd_path, prd, guidance) {
+    return { prd_path: prd_path,
+             requirements: [{ id: "R-1", text: prd, paths: [] }],
+             non_goals: [],
+             process_rules: [guidance] }
+  }
+
+  let rules = setup("/repo", "prd/PRD.md", ["CONTRIBUTING.md"])
+  expect rules.requirements == [{ id: "R-1", text: "R-1: answers are typed.", paths: [] }]
+  expect rules.process_rules == ["\n\n## CONTRIBUTING.md\n\nUpdate the PRD with every requirement change."]
+}
+
+test "a broken requirement asks for changes, and the summary is told the PRD was not touched" {
+  mock git.changed_files(root, base) = ["src/agent.py", "README.md"]
+  mock git.diff(root, base, file) = "- validate(answer)"
+  mock review_file(file, diff, files, rules) {
+    if file == "src/agent.py" {
+      return { file: file, findings: [{ line: 3, kind: breaks_requirement, requirement: "R-1", severity: blocker,
+                                        note: "Answers are no longer validated." }] }
+    }
+    return { file: file, findings: [] }
+  }
+  mock summarize(reviews, files, prd_changed, rules) {
+    if prd_changed { return { verdict: approve, text: "wrong: the PRD was not changed" } }
+    return { verdict: request_changes, text: "R-1 is broken in src/agent.py." }
+  }
+
+  let rules = { prd_path: "prd/PRD.md", requirements: [], non_goals: [], process_rules: [] }
+  expect review("/repo", "main", rules).verdict == request_changes
+  expect calls(review_file) == 2
+}
+
+test "a change to the PRD itself is noticed" {
+  mock git.changed_files(root, base) = ["prd/PRD.md"]
+  mock git.diff(root, base, file) = "+ R-2: new."
+  mock review_file(file, diff, files, rules) = { file: file, findings: [] }
+  mock summarize(reviews, files, prd_changed, rules) {
+    if prd_changed { return { verdict: approve, text: "PRD updated." } }
+    return { verdict: request_changes, text: "wrong" }
+  }
+
+  let rules = { prd_path: "prd/PRD.md", requirements: [], non_goals: [], process_rules: [] }
+  expect review("/repo", "main", rules).text == "PRD updated."
+}

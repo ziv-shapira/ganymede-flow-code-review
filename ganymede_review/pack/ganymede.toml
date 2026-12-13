@@ -1,0 +1,9 @@
+[project]
+name = "ganymede-review"
+language = "1"
+
+[run]
+journal = ".ganymede/journal.db"   # gmd-review passes a journal inside the reviewed repository instead
+
+[host]
+paths = ["."]                       # tools are found as tools/repo.py
